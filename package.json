@@ -1,0 +1,10 @@
+{
+  "name": "builder-code-decoder",
+  "version": "1.0.0",
+  "description": "Find and decode Base Builder Codes (ERC-8021) in transaction calldata, in the browser or in Node.",
+  "main": "decoder.js",
+  "scripts": { "test": "node --test" },
+  "keywords": ["base", "builder-code", "erc-8021", "attribution", "decoder"],
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}

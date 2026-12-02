@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Builder Code Decoder</title>
+<style>
+  :root { --bg:#0b1020; --panel:#121935; --line:#243056; --text:#e8ecfa; --muted:#8f9bc2;
+          --blue:#0052ff; --blue-hover:#2a6dff; --ok:#3ddc97; --warn:#ffc857; --err:#ff6b6b; --code:#0e1530; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; padding:24px 16px; background:var(--bg); color:var(--text);
+         font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; display:flex; justify-content:center; }
+  main { width:100%; max-width:720px; }
+  h1 { font-size:1.5rem; margin:0 0 4px; }
+  h2 { font-size:1.05rem; margin:0 0 12px; }
+  .sub { color:var(--muted); font-size:.9rem; margin:0 0 20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:20px; margin-bottom:16px; }
+  label { display:block; color:var(--muted); font-size:.85rem; margin-bottom:6px; }
+  textarea, input[type=text], select { width:100%; padding:12px; background:var(--bg); color:var(--text); border:1px solid var(--line);
+         border-radius:12px; font:inherit; margin-bottom:12px; }
+  textarea { min-height:110px; resize:vertical; font:.85rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; word-break:break-all; }
+  button { font:inherit; cursor:pointer; }
+  button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--blue-hover); outline-offset:2px; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .primary { background:var(--blue); color:#fff; border:0; border-radius:12px; padding:11px 18px; }
+  .primary:hover { background:var(--blue-hover); }
+  .ghost { background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+  .ghost:hover { color:var(--text); border-color:var(--muted); }
+  .sel { width:auto; margin:0 0 0 auto; padding:10px 12px; }
+  .chip { display:inline-block; background:rgba(0,82,255,.18); border:1px solid var(--blue); color:var(--text); border-radius:999px;
+          padding:4px 12px; margin:0 6px 6px 0; font:.95rem ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; overflow-wrap:anywhere; }
+  .result { margin-top:16px; }
+  .found { border:1px solid var(--ok); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .warn { border-color:var(--warn); }
+  .none { border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .none ul { margin:8px 0 0; padding-left:20px; color:var(--muted); font-size:.9rem; }
+  .err { color:var(--err); font-size:.9rem; margin:0; }
+  dl { margin:10px 0 0; display:grid; grid-template-columns:max-content 1fr; gap:6px 14px; font-size:.9rem; }
+  dt { color:var(--muted); } dd { margin:0; overflow-wrap:anywhere; }
+  .hex { background:var(--code); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-top:4px;
+         font:.8rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; word-break:break-all; }
+  .seg-codes { color:#7fb0ff; } .seg-len { color:var(--warn); } .seg-schema { color:#c792ff; } .seg-marker { color:var(--ok); }
+  .out { margin-top:4px; margin-bottom:12px; }
+  .out .hex { margin-bottom:6px; }
+  a { color:var(--muted); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Builder Code Decoder</h1>
+  <p class="sub">Check that a transaction carries a <a href="https://docs.base.org/specifications/builder-codes/overview" target="_blank" rel="noopener noreferrer">Base Builder Code</a> (ERC-8021), or build the suffix for your own code. Everything runs in your browser.</p>
+
+  <section class="card" aria-label="Decode">
+    <h2>Decode</h2>
+    <label for="input">Transaction hash or calldata</label>
+    <textarea id="input" spellcheck="false" placeholder="0x… (a 66-character transaction hash, or the transaction's input data)"></textarea>
+    <div class="btns">
+      <button id="decode" class="primary">Decode</button>
+      <button id="example" class="ghost">Use an example</button>
+      <select id="network" class="sel" aria-label="Network for transaction hashes">
+        <option value="base">Base Mainnet</option>
+        <option value="baseSepolia">Base Sepolia</option>
+      </select>
+    </div>
+    <div id="result" class="result" aria-live="polite"></div>
+  </section>
+
+  <section class="card" aria-label="Build">
+    <h2>Build a suffix</h2>
+    <label for="codes">Builder Code (several codes: separate with commas)</label>
+    <input id="codes" type="text" autocomplete="off" spellcheck="false" placeholder="bc_xxxxxxxx">
+    <label for="calldata">Calldata to attach it to (optional)</label>
+    <textarea id="calldata" spellcheck="false" placeholder="0x… leave empty for a plain transaction"></textarea>
+    <div class="btns"><button id="build" class="primary">Build</button></div>
+    <div id="buildOut" class="out" aria-live="polite"></div>
+  </section>
+
+  <p class="sub">Where is a transaction's calldata? On the block explorer, open the transaction, then "More details" and "Input data" (choose "Original").</p>
+</main>
+
+<script src="decoder.js"></script>
+<script>
+const NETWORKS = {
+  base: { name: 'Base Mainnet', rpcs: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'], explorer: 'https://basescan.org' },
+  baseSepolia: { name: 'Base Sepolia', rpcs: ['https://sepolia.base.org', 'https://base-sepolia-rpc.publicnode.com'], explorer: 'https://sepolia.basescan.org' }
+};
+const EXAMPLE = '0xa9059cbb000000000000000000000000000000000000000000000000000000000000dead0000000000000000000000000000000000000000000000000de0b6b3a7640000'; // an ERC-20 transfer(address,uint256) call
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+async function rpcCall(net, method, params) {
+  let last;
+  for (const url of net.rpcs) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      if (j.error) throw new Error(j.error.message || 'RPC error');
+      return j.result;
+    } catch (err) { last = err; }
+  }
+  throw last;
+}
+
+function copyButton(getText) {
+  const b = el('button', 'ghost', 'Copy'); b.type = 'button';
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(getText()); b.textContent = 'Copied'; }
+    catch { b.textContent = 'Select and copy'; }
+    setTimeout(() => (b.textContent = 'Copy'), 1500);
+  });
+  return b;
+}
+
+// Show suffix bytes in colour: codes, length, schema, marker.
+function suffixHex(s) {
+  const box = el('div', 'hex');
+  if (!s.supported) { box.textContent = '0x' + s.raw; return box; }
+  const raw = s.suffix.slice(2), n = raw.length;
+  const parts = [[raw.slice(0, n - 36), 'seg-codes'], [raw.slice(n - 36, n - 34), 'seg-len'], [raw.slice(n - 34, n - 32), 'seg-schema'], [raw.slice(n - 32), 'seg-marker']];
+  box.append('0x');
+  for (const [text, cls] of parts) box.appendChild(el('span', cls, text));
+  return box;
+}
+
+function renderFound(s, data) {
+  const card = el('div', s.supported ? 'found' : 'found warn');
+  if (!s.supported) {
+    card.appendChild(el('strong', '', `ERC-8021 marker found, schema ${s.schemaId}`));
+    card.appendChild(el('p', 'sub', 'This tool decodes schema 0 only, so the contents are not shown. The bytes are below.'));
+  } else {
+    card.appendChild(el('strong', '', s.codes.length === 1 ? 'Builder Code found' : `${s.codes.length} Builder Codes found`));
+    const chips = el('div'); chips.style.marginTop = '10px';
+    for (const c of s.codes) chips.appendChild(el('span', 'chip', c)); // textContent: bytes come from the chain
+    card.appendChild(chips);
+  }
+  const dl = el('dl');
+  const row = (k, v) => { dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
+  row('Schema', s.supported ? '0 (comma-separated codes)' : `${s.schemaId} (not decoded here)`);
+  row('Location', s.atEnd ? 'At the end of the data, where wallets and explorers look' : `Inside the data, bytes ${s.startByte} to ${s.endByte}`);
+  if (s.startByte >= 4) {
+    const sel = BuilderCode.selectorOf(data);
+    row('Call before it', `${s.startByte} bytes, starting with selector ${sel}`);
+  } else if (s.startByte === 0) {
+    row('Call before it', 'None (a plain transfer with only the suffix)');
+  }
+  card.appendChild(dl);
+  card.appendChild(el('div', 'sub', '')).style.margin = '10px 0 0';
+  card.appendChild(suffixHex(s));
+  const b = copyButton(() => s.suffix); b.style.marginTop = '8px'; card.appendChild(b);
+  return card;
+}
+
+function renderNone(message) {
+  const box = el('div', 'none');
+  box.appendChild(el('strong', '', message));
+  const ul = el('ul');
+  for (const t of [
+    'Some wallets add the suffix only to transactions they send for your app. Check one made from your app.',
+    'Make sure you pasted the original input data, not a decoded view.',
+    'A transaction hash is looked up on the network chosen above.',
+    'The suffix must be appended by your app. See the Build section to create it.'
+  ]) ul.appendChild(el('li', '', t));
+  box.appendChild(ul);
+  return box;
+}
+
+async function decode() {
+  const out = $('result'); out.replaceChildren();
+  const raw = $('input').value.trim();
+  if (!raw) { out.appendChild(el('p', 'err', 'Paste a transaction hash or calldata first.')); return; }
+  try {
+    let data = raw, txInfo = null;
+    if (/^0x[0-9a-fA-F]{64}$/.test(raw)) {                       // 32 bytes: treat as a transaction hash
+      const net = NETWORKS[$('network').value];
+      out.appendChild(el('p', 'sub', `Looking up the transaction on ${net.name}…`));
+      const tx = await rpcCall(net, 'eth_getTransactionByHash', [raw]);
+      out.replaceChildren();
+      if (!tx) { out.appendChild(el('p', 'err', `No transaction with that hash on ${net.name}. Try the other network.`)); return; }
+      data = tx.input; txInfo = { tx, net, hash: raw };
+    }
+    const hex = BuilderCode.normalizeHex(data);
+    if (txInfo) {
+      const info = el('p', 'sub');
+      const a = el('a', '', 'Open on the explorer'); a.href = txInfo.net.explorer + '/tx/' + txInfo.hash; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      info.append(`${txInfo.net.name} · ${hex.length / 2} bytes of input · `, a);
+      out.appendChild(info);
+    }
+    const found = BuilderCode.findSuffixes(hex);
+    if (!found.length) { out.appendChild(renderNone('No Builder Code (ERC-8021 suffix) found in this data.')); return; }
+    for (const s of found) out.appendChild(renderFound(s, hex));
+  } catch (err) {
+    out.replaceChildren(el('p', 'err', err.message || 'Could not decode that input.'));
+  }
+}
+
+function build() {
+  const out = $('buildOut'); out.replaceChildren();
+  try {
+    const codes = $('codes').value;
+    const suffix = BuilderCode.buildSuffix(codes);
+    const call = $('calldata').value.trim();
+    const full = BuilderCode.appendSuffix(call, codes);
+    const add = (label, value) => {
+      out.appendChild(el('label', '', label));
+      const box = el('div', 'hex', value); out.appendChild(box);
+      const b = copyButton(() => value); b.style.marginBottom = '12px'; out.appendChild(b);
+    };
+    add('Suffix', suffix);
+    if (call && call !== '0x') add('Calldata with the suffix', full);
+    else add('Use as the transaction data', full);
+  } catch (err) { out.appendChild(el('p', 'err', err.message)); }
+}
+
+$('decode').addEventListener('click', decode);
+$('build').addEventListener('click', build);
+$('example').addEventListener('click', () => {
+  $('input').value = BuilderCode.appendSuffix(EXAMPLE, 'bc_demo1234');
+  decode();
+});
+$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) decode(); });
+
+// Share links: ?tx=0x…&network=base opens and decodes straight away.
+const params = new URLSearchParams(location.search);
+if (params.get('network') && NETWORKS[params.get('network')]) $('network').value = params.get('network');
+if (params.get('tx')) { $('input').value = params.get('tx'); decode(); }
+</script>
+</body>
+</html>
